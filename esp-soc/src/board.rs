@@ -302,7 +302,7 @@ impl DeviceSpec {
             u8::try_from(v).map_err(|_| format!("--device: {what} {v} outside 0..255"))
         };
         match kind.as_str() {
-            "tmp102" | "si5351" | "max30205" | "adxl345" | "ina226" | "amg8833" | "ms5611" | "ms5837" | "max30100" | "bmp180" | "bmp280" | "bmp388" | "bmp390" | "bmi160" | "bma400" | "bmi270" | "bmm150" | "qmc5883l" | "qmc5883p" | "lis2mdl" | "lsm303dlhc-accel" | "lsm303dlhc-mag" | "ft5x06" | "aht10" | "aht20" | "aht21" | "lsm6ds3" | "mpu6500" | "mpu6886" | "mpu9250" | "lis3dh" | "lis2dw12" | "sh1106" | "tcs34725" | "htu21d" | "sht21" | "si7021" | "max30102" | "vl6180x" | "cardkb2" | "pn532" | "serlcd" | "pcf8523" | "pcf8574" | "pcf8574a" | "mcp23008" | "mcp23017" | "drv2605l" | "rda5807m" => {
+            "tmp102" | "si5351" | "si4732" | "max30205" | "adxl345" | "ina226" | "amg8833" | "ms5611" | "ms5837" | "max30100" | "bmp180" | "bmp280" | "bmp388" | "bmp390" | "bmi160" | "bma400" | "bmi270" | "bmm150" | "qmc5883l" | "qmc5883p" | "lis2mdl" | "lsm303dlhc-accel" | "lsm303dlhc-mag" | "ft5x06" | "aht10" | "aht20" | "aht21" | "lsm6ds3" | "mpu6500" | "mpu6886" | "mpu9250" | "lis3dh" | "lis2dw12" | "sh1106" | "tcs34725" | "htu21d" | "sht21" | "si7021" | "max30102" | "vl6180x" | "cardkb2" | "pn532" | "serlcd" | "pcf8523" | "pcf8574" | "pcf8574a" | "mcp23008" | "mcp23017" | "drv2605l" | "rda5807m" => {
                 if fields.len() != 2 {
                     return Err(format!("--device: I2C needs BUS:ADDR:{kind}, got {s:?}"));
                 }
@@ -389,7 +389,7 @@ impl DeviceSpec {
                 if sclk == cs || sclk == so || cs == so { return Err(format!("--device: {kind} needs three different pins, got {s:?}")); }
                 Ok(DeviceSpec::ShiftOut { sclk, cs, so, model: kind })
             }
-            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, ili9341, ili9486, ili9488, ili9225, gc9b72, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
+            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, si4732, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, ili9341, ili9486, ili9488, ili9225, gc9b72, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
         }
     }
 
@@ -503,6 +503,8 @@ pub struct ConfigurableBoard {
     serlcd: Vec<(u8, u8, std::sync::Arc<std::sync::Mutex<crate::devices::serlcd::SerLcd>>)>,
     /// Si5351 clock generators by bus and address, for the report.
     si5351: Vec<(u8, u8, crate::devices::si5351::Si5351Shared)>,
+    /// Si4732 receivers by bus and address, for the report.
+    si4732: Vec<(u8, u8, crate::devices::si4732::Si4732Shared)>,
     /// The same monochrome panel behind SPI (NT7534): its RAM, driver, bus and RS pin.
     nt7534: Option<MonoRam>,
     nt7534_driver: Option<crate::devices::Nt7534>,
@@ -592,7 +594,7 @@ impl ConfigurableBoard {
             ili9225: None,
             specs, motion: std::sync::Arc::new(crate::devices::imu_motion::ImuMotion::default()), pn532_tags: Default::default(),
             tft: None, tft_label: "ST7735 (SPI)", tft_columns_reversed: false, tft_window: None, bitbang: None, dc_pin: None, second: None, panel: None, panel_host: None,
-            sh1106: None, serlcd: Vec::new(), si5351: Vec::new(), nt7534: None, nt7534_driver: None, nt7534_spi: None, nt7534_rs: None,
+            sh1106: None, serlcd: Vec::new(), si5351: Vec::new(), si4732: Vec::new(), nt7534: None, nt7534_driver: None, nt7534_spi: None, nt7534_rs: None,
             st7920: None, ssd1351: None,
             strips: Vec::new(), ft5x06: None, gpio_events: 0, spi_tx_log: Vec::new(), clock_hz, buslog: false,
             i8080: None,
@@ -687,6 +689,7 @@ impl ConfigurableBoard {
                 DeviceSpec::I2c { bus, addr, model } => {
                     if model == "serlcd" { board.serlcd.push((bus, addr, std::sync::Arc::new(std::sync::Mutex::new(crate::devices::serlcd::SerLcd::new(Default::default(), addr))))); }
                     if model == "si5351" { board.si5351.push((bus, addr, Default::default())); }
+                    if model == "si4732" { board.si4732.push((bus, addr, Default::default())); }
                     if model == "pn532" {
                         board.pn532_tags.insert((bus, addr), std::sync::Arc::new(std::sync::Mutex::new(crate::devices::pn532::Pn532Tag::new(&[0xde, 0xad, 0xbe, 0xef]))));
                     }
@@ -945,6 +948,7 @@ impl BoardModel for ConfigurableBoard {
                     }
                     "serlcd" => Box::new(devices::serlcd::SerLcdI2c(self.serlcd.iter().find(|(b, a, _)| b == bus && a == addr).unwrap().2.clone())),
                     "si5351" => Box::new(self.si5351.iter().find(|(b, a, _)| b == bus && a == addr).unwrap().2.clone()),
+                    "si4732" => Box::new(self.si4732.iter().find(|(b, a, _)| b == bus && a == addr).unwrap().2.clone()),
                     "adxl345" => Box::new(devices::adxl345::Adxl345::new(self.motion.clone(), self.clock_hz)),
                     "max30102" => Box::new(devices::max30102::Max30102::new(self.motion.clone(), self.clock_hz)),
                     "cardkb2" => Box::new(devices::CardKb2::new()),
@@ -1108,6 +1112,9 @@ impl BoardModel for ConfigurableBoard {
             let synth = synth.0.lock().unwrap();
             let clocks = (0..3).map(|c| synth.output_hz(c).map_or(format!("CLK{c} off"), |hz| format!("CLK{c} {hz:.2} Hz"))).collect::<Vec<_>>().join(", ");
             out.push_str(&format!("[emu] si5351 {bus}:{addr:#04x}: {clocks}\n"));
+        }
+        for (bus, addr, radio) in &self.si4732 {
+            out.push_str(&format!("[emu] si4732 {bus}:{addr:#04x}: {}\n", radio.0.lock().unwrap().summary()));
         }
         if let Some(tft) = &self.tft {
             out.push_str(&format!("[emu] tft: {} RAMWR, {} pixels, madctl={:#x}\n", tft.frames, tft.pixels_written, tft.madctl));
@@ -1528,6 +1535,18 @@ mod configurable_tests {
         dev.start(false); dev.write(16); dev.start(true);
         assert_eq!(dev.read(), 0x03);
         assert!(board.report().contains("CLK0 25000000.00 Hz, CLK1 off"), "{}", board.report());
+    }
+
+    #[test]
+    fn si4732_plays_on_over_a_reset_and_is_in_the_report() {
+        let mut board = ConfigurableBoard::new(vec![DeviceSpec::parse("0:0x63:si4732").unwrap()], 1_000_000);
+        assert!(board.report().contains("[emu] si4732 0:0x63: off\n"));
+        let mut dev = board.i2c_devices().remove(0).2;
+        for order in [&[0x01, 0x11, 0x05][..], &[0x40, 0, 0x25, 0x80, 0, 0]] { dev.start(false); for &b in order { dev.write(b); } dev.stop(); }
+        drop(dev);
+        assert!(board.report().contains("AM 9600 kHz, 52 dBuV"), "{}", board.report());
+        board.i2c_devices();
+        assert!(board.report().contains("AM 9600 kHz"));
     }
 
     /// Pins 1 (MOSI), 2 (SCLK) and 41 (CS) as the S3 bus reports a GP-SPI host routed onto them.
