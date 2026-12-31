@@ -261,6 +261,8 @@ pub enum DeviceSpec {
     Ili9341 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
     /// An ST7789 on SPI: 240×320 of RAM behind a glass of `glass` (x, y, width, height) in it.
     St7789 { sclk: u8, mosi: u8, cs: u8, dc: u8, glass: (usize, usize, usize, usize) },
+    /// An ST7796 on SPI: 320×480 of RAM behind a glass of `width` columns in the middle of it, wired the other way round.
+    St7796 { sclk: u8, mosi: u8, cs: u8, dc: u8, width: usize },
     /// A 320×480 ILI9486 panel on SPI.
     Ili9486 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
     /// A 320×480 ILI9488 panel on SPI.
@@ -370,6 +372,11 @@ impl DeviceSpec {
                     "st7789-135x240" => (52, 40, 135, 240), _ => (0, 0, 240, 320) };
                 Ok(DeviceSpec::St7789 { sclk: byte(n[0], "sclk")?, mosi: byte(n[1], "mosi")?, cs: byte(n[2], "cs")?, dc: byte(n[3], "dc")?, glass })
             }
+            "st7796" | "st7796-222x480" => {
+                let n = numbers(4)?;
+                let width = if kind == "st7796" { 320 } else { 222 };
+                Ok(DeviceSpec::St7796 { sclk: byte(n[0], "sclk")?, mosi: byte(n[1], "mosi")?, cs: byte(n[2], "cs")?, dc: byte(n[3], "dc")?, width })
+            }
             "ssd1351" | "ssd1351-128x96" => {
                 let n = numbers(4)?;
                 let height = if kind == "ssd1351" { 128 } else { 96 };
@@ -389,7 +396,7 @@ impl DeviceSpec {
                 if sclk == cs || sclk == so || cs == so { return Err(format!("--device: {kind} needs three different pins, got {s:?}")); }
                 Ok(DeviceSpec::ShiftOut { sclk, cs, so, model: kind })
             }
-            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, si4732, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, ili9341, ili9486, ili9488, ili9225, gc9b72, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
+            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, si4732, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, st7796, st7796-222x480, ili9341, ili9486, ili9488, ili9225, gc9b72, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
         }
     }
 
@@ -425,13 +432,13 @@ pub fn validate_specs(specs: &[DeviceSpec]) -> Result<(), String> {
                 if round_cs.contains(cs) { return Err(format!("--device: two gc9d01/gc9a01 panels on CS pin {cs}")); }
                 round_cs.push(*cs);
                 match round_cs.len() {
-                    1 => Some("a TFT panel (st7735/st7789/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
+                    1 => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
                     2 => None,
                     _ => return Err("--device: this board already carries two gc9d01/gc9a01 panels".into()),
                 }
             }
             DeviceSpec::St7735 { .. } | DeviceSpec::Ili9341 { .. } | DeviceSpec::Ili9486 { .. } | DeviceSpec::Ili9488 { .. } | DeviceSpec::Ili9225 { .. } | DeviceSpec::Gc9b72 { .. }
-            | DeviceSpec::St7789 { .. } | DeviceSpec::Dcs8080 { .. } => Some("a TFT panel (st7735/st7789/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
+            | DeviceSpec::St7789 { .. } | DeviceSpec::St7796 { .. } | DeviceSpec::Dcs8080 { .. } => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
             DeviceSpec::Nt7534 { .. } => Some("an nt7534 panel"),
             DeviceSpec::St7920 { .. } => Some("an st7920 panel"),
             DeviceSpec::Ssd1351 { .. } => Some("an ssd1351 panel"),
@@ -624,6 +631,15 @@ impl ConfigurableBoard {
                     board.bitbang = Some(crate::devices::SpiBitBang::new(sclk, mosi, cs));
                     board.dc_pin = Some(dc);
                 }
+                DeviceSpec::St7796 { sclk, mosi, cs, dc, width } => {
+                    board.tft = Some(crate::devices::DcsPanel::new(320, 480));
+                    board.tft_label = if width == 222 { "ST7796 222×480 (SPI)" } else { "ST7796 320×480 (SPI)" };
+                    // LilyGoLib's T-LoRa Pager: MADCTL 48h and columns from 49 standing up, so the glass sees them reversed.
+                    board.tft_columns_reversed = true;
+                    board.tft_window = Some(((320 - width) / 2, 0, width, 480));
+                    board.bitbang = Some(crate::devices::SpiBitBang::new(sclk, mosi, cs));
+                    board.dc_pin = Some(dc);
+                }
                 DeviceSpec::Ili9486 { sclk, mosi, cs, dc } => {
                     board.tft = Some(crate::devices::DcsPanel::ili9486());
                     board.tft_label = "ILI9486 320×480 (SPI)";
@@ -756,9 +772,8 @@ impl ConfigurableBoard {
     fn tft_glass(&self, t: &crate::devices::DcsPanel) -> Vec<u16> {
         let (x, y, w, h) = self.tft_window.unwrap_or((0, 0, t.cols, t.rows));
         if !t.on || t.sleeping { return vec![0; w * h]; }
-        if self.tft_window.is_some() { return t.gram.chunks(t.cols).skip(y).take(h).flat_map(|row| row[x..x + w].iter().copied()).collect(); }
-        if !self.tft_columns_reversed { return t.gram.clone(); }
-        t.gram.chunks(t.cols).flat_map(|row| row.iter().rev().copied()).collect()
+        let seen = t.gram.chunks(t.cols).skip(y).take(h).map(|row| &row[x..x + w]);
+        if self.tft_columns_reversed { seen.flat_map(|row| row.iter().rev().copied()).collect() } else { seen.flatten().copied().collect() }
     }
 
     /// One slot's frame. `full` false gives the geometry and change counter only, so a poll for
@@ -1521,6 +1536,34 @@ mod configurable_tests {
         assert!(DeviceSpec::parse("2:1:41:40:st7789-1x1").is_err(), "a glass nobody sells");
         let two = ["2:1:41:40:st7789", "2:1:42:40:ili9341"].map(|m| DeviceSpec::parse(m).unwrap());
         assert!(validate_specs(&two).unwrap_err().contains("a TFT panel"));
+    }
+
+    /// LilyGoLib's four rotations of the T-LoRa Pager: MADCTL, then where the window starts, each with its first pixel at the
+    /// top left of the picture. The glass stands on its short side here.
+    #[test]
+    fn st7796_shows_lilygos_rotations() {
+        for (model, w, gap) in [("st7796-222x480", 222usize, 49u16), ("st7796", 320, 0)] {
+            for (madctl, (dx, dy), corner) in [(0x48u8, (gap, 0), (0, 0)), (0x28, (0, gap), (w - 1, 0)),
+                                               (0x88, (gap, 0), (w - 1, 479)), (0xe8, (0, gap), (0, 479))] {
+                let mut board = ConfigurableBoard::new(vec![DeviceSpec::parse(&format!("2:1:41:40:{model}")).unwrap()], 1_000_000_000);
+                board.gpio_changes(&[(41, false)]);
+                let mut send = |dc: bool, bytes: &[u8]| {
+                    board.gpio_changes(&[(40, dc)]);
+                    board.spi_transfer_pins(2, routed(1 << 41), bytes, 0);
+                };
+                let ([a, b], [c, d]) = (dx.to_be_bytes(), dy.to_be_bytes());
+                send(false, &[0x11]); send(false, &[0x3a]); send(true, &[0x55]);
+                send(false, &[0x36]); send(true, &[madctl]);
+                send(false, &[0x2a]); send(true, &[a, b, a, b]);
+                send(false, &[0x2b]); send(true, &[c, d, c, d]);
+                send(false, &[0x2c]); send(true, &[0xf8, 0]);
+                send(false, &[0x29]);
+                let (gw, gh, pixels, _) = board.display().unwrap();
+                assert_eq!((gw as usize, gh), (w, 480));
+                let lit: Vec<_> = (0..pixels.len()).filter(|&i| pixels[i] != 0).map(|i| (i % w, i / w)).collect();
+                assert_eq!(lit, [corner], "{model}, MADCTL {madctl:#x}");
+            }
+        }
     }
 
     /// The clocks run on through a reset of the ESP32, which builds the I2C devices again.
