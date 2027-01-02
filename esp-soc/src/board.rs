@@ -230,6 +230,9 @@ pub trait BoardModel {
     /// `0x51` brightness value). Boards whose panel is a CO5300 have it; others return None.
     /// Appended to preserve the existing board vtable's hot-call offsets.
     fn display_state(&self) -> Option<(bool, bool, u8)> { None }
+    /// The level something outside puts on a pin of the board's I2C expander, such as a button.
+    /// Appended to preserve the existing board vtable's hot-call offsets.
+    fn expander_input(&mut self, _pin: u8, _level: bool) {}
 }
 
 pub type Board = Box<dyn BoardModel>;
@@ -274,6 +277,11 @@ pub enum DeviceSpec {
     Ili9225 { sclk: u8, mosi: u8, cs: u8, rs: u8 },
     /// A 360×360 GC9B72 round panel on SPI.
     Gc9b72 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
+    /// A 360×360 ST77961 round panel on SPI.
+    St77961 { sclk: u8, mosi: u8, cs: u8, dc: u8 },
+    /// A 480×480 ST7701 on the S3's RGB port, its settings on a 9-bit serial line. RESET is a GPIO, or 100 + n for pin n of
+    /// the board's first I2C expander.
+    St7701 { sclk: u8, sda: u8, cs: u8, reset: u8 },
     /// A 128×64 monochrome NT7534 LCD on SPI; RS high selects command or data.
     Nt7534 { sclk: u8, mosi: u8, cs: u8, rs: u8 },
     /// A 128×64 ST7920 module in serial mode: SCLK, SID (MOSI) and an active-high CS, no D/C.
@@ -288,7 +296,12 @@ pub enum DeviceSpec {
     ShiftOut { sclk: u8, cs: u8, so: u8, model: String },
 }
 
+/// Pin numbers from here on are pins of the board's first I2C expander, for a button or a reset line wired to it.
+pub const EXPANDER_PINS: u8 = 100;
+
 impl DeviceSpec {
+    fn is_expander(&self) -> bool { matches!(self, DeviceSpec::I2c { model, .. } if matches!(model.as_str(), "pcf8574" | "pcf8574a" | "mcp23008" | "mcp23017")) }
+
     pub fn parse(s: &str) -> Result<Self, String> {
         let parts: Vec<&str> = s.split(':').map(str::trim).collect();
         let kind = parts.last().copied().unwrap_or("").to_ascii_lowercase();
@@ -359,10 +372,21 @@ impl DeviceSpec {
                     _ => DeviceSpec::St7735 { sclk, mosi, cs, dc: fourth },
                 })
             }
-            "ili9225" | "gc9b72" => {
+            "ili9225" | "gc9b72" | "st77961" => {
                 let n = numbers(4)?;
                 let (sclk, mosi, cs, fourth) = (byte(n[0], "sclk")?, byte(n[1], "mosi")?, byte(n[2], "cs")?, byte(n[3], "dc/rs")?);
-                Ok(if kind == "ili9225" { DeviceSpec::Ili9225 { sclk, mosi, cs, rs: fourth } } else { DeviceSpec::Gc9b72 { sclk, mosi, cs, dc: fourth } })
+                Ok(match kind.as_str() {
+                    "ili9225" => DeviceSpec::Ili9225 { sclk, mosi, cs, rs: fourth },
+                    "st77961" => DeviceSpec::St77961 { sclk, mosi, cs, dc: fourth },
+                    _ => DeviceSpec::Gc9b72 { sclk, mosi, cs, dc: fourth },
+                })
+            }
+            "st7701" => {
+                let n = numbers(4)?;
+                if n[..3].iter().any(|&p| p > 48) || !(n[3] <= 48 || (100..116).contains(&n[3])) {
+                    return Err(format!("--device: st7701 takes three GPIOs 0..48 and a reset on a GPIO or on an expander pin 100..115, got {s:?}"));
+                }
+                Ok(DeviceSpec::St7701 { sclk: n[0] as u8, sda: n[1] as u8, cs: n[2] as u8, reset: n[3] as u8 })
             }
             "st7789" | "st7789-240x240" | "st7789-170x320" | "st7789-135x240" => {
                 let n = numbers(4)?;
@@ -396,7 +420,7 @@ impl DeviceSpec {
                 if sclk == cs || sclk == so || cs == so { return Err(format!("--device: {kind} needs three different pins, got {s:?}")); }
                 Ok(DeviceSpec::ShiftOut { sclk, cs, so, model: kind })
             }
-            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, si4732, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, st7796, st7796-222x480, ili9341, ili9486, ili9488, ili9225, gc9b72, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
+            _ => Err(format!("--device: unknown model {kind:?} (tmp102, max30205, adxl345, ina226, amg8833, ms5611, ms5837, max30100, bmp180, bmp280, bmp388, bmp390, bma400, bmi160, bmi270, bmm150, qmc5883l, qmc5883p, lis2mdl, lsm303dlhc-accel, lsm303dlhc-mag, ft5x06, aht10, aht20, aht21, lsm6ds3, mpu6500, mpu6886, mpu9250, lis3dh, lis2dw12, sh1106, tcs34725, htu21d, sht21, si7021, max30102, vl6180x, cardkb2, pn532, serlcd, pcf8523, pcf8574, pcf8574a, mcp23008, mcp23017, drv2605l, rda5807m, si5351, si4732, ws2812, st7735, st7789, st7789-240x240, st7789-170x320, st7789-135x240, st7796, st7796-222x480, ili9341, ili9486, ili9488, ili9225, gc9b72, st77961, st7701, gc9d01, gc9a01, nt7534, ssd1351, ssd1351-128x96, st7920, co5300, max6675)")),
         }
     }
 
@@ -432,13 +456,17 @@ pub fn validate_specs(specs: &[DeviceSpec]) -> Result<(), String> {
                 if round_cs.contains(cs) { return Err(format!("--device: two gc9d01/gc9a01 panels on CS pin {cs}")); }
                 round_cs.push(*cs);
                 match round_cs.len() {
-                    1 => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
+                    1 => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/st77961/gc9d01/gc9a01)"),
                     2 => None,
                     _ => return Err("--device: this board already carries two gc9d01/gc9a01 panels".into()),
                 }
             }
-            DeviceSpec::St7735 { .. } | DeviceSpec::Ili9341 { .. } | DeviceSpec::Ili9486 { .. } | DeviceSpec::Ili9488 { .. } | DeviceSpec::Ili9225 { .. } | DeviceSpec::Gc9b72 { .. }
-            | DeviceSpec::St7789 { .. } | DeviceSpec::St7796 { .. } | DeviceSpec::Dcs8080 { .. } => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/gc9d01/gc9a01)"),
+            DeviceSpec::St7735 { .. } | DeviceSpec::Ili9341 { .. } | DeviceSpec::Ili9486 { .. } | DeviceSpec::Ili9488 { .. } | DeviceSpec::Ili9225 { .. } | DeviceSpec::Gc9b72 { .. } | DeviceSpec::St77961 { .. }
+            | DeviceSpec::St7789 { .. } | DeviceSpec::St7796 { .. } | DeviceSpec::Dcs8080 { .. } => Some("a TFT panel (st7735/st7789/st7796/ili9341/ili9486/ili9488/ili9225/gc9b72/st77961/gc9d01/gc9a01)"),
+            DeviceSpec::St7701 { reset, .. } => {
+                if *reset >= EXPANDER_PINS && !specs.iter().any(DeviceSpec::is_expander) { return Err(format!("--device: the st7701's reset is on expander pin {}, and the board has no expander", reset - EXPANDER_PINS)); }
+                Some("an st7701 panel")
+            }
             DeviceSpec::Nt7534 { .. } => Some("an nt7534 panel"),
             DeviceSpec::St7920 { .. } => Some("an st7920 panel"),
             DeviceSpec::Ssd1351 { .. } => Some("an ssd1351 panel"),
@@ -494,6 +522,11 @@ pub struct ConfigurableBoard {
     /// Adafruit_ILI9341 1.6.2's and TFT_eSPI's rotation 0, MADCTL 0x48 (MX | BGR), is upright,
     /// and the 8080 ILI9341/ILI9486/ILI9488 shields, for TFT_eSPI's same rotation 0.
     tft_columns_reversed: bool,
+    /// An ST7701 on the RGB port, and the expander pin its reset hangs on.
+    st7701: Option<crate::devices::st7701::St7701>,
+    st7701_reset: Option<u8>,
+    /// The pins of the first I2C expander, as its bus and address; they outlive a reset of the chip.
+    expander: Option<(u8, u8, crate::devices::gpio_expander::GpioExpanderShared)>,
     /// The part of the RAM the glass covers (x, y, width, height), on a module smaller than its controller's RAM.
     tft_window: Option<(usize, usize, usize, usize)>,
     bitbang: Option<crate::devices::SpiBitBang>,
@@ -551,7 +584,7 @@ struct SecondTft { tft: crate::devices::DcsPanel, label: &'static str, spi: crat
 
 /// A display a bare board can show, in the order the page lays the panels out.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PanelSlot { Co5300, Tft, SecondTft, Ssd1351, Nt7534, Sh1106, St7920 }
+enum PanelSlot { Co5300, Rgb, Tft, SecondTft, Ssd1351, Nt7534, Sh1106, St7920 }
 
 fn mono_ram(panel: crate::devices::MonoPanel) -> MonoRam {
     std::sync::Arc::new(std::sync::Mutex::new(panel))
@@ -602,7 +635,7 @@ impl ConfigurableBoard {
             specs, motion: std::sync::Arc::new(crate::devices::imu_motion::ImuMotion::default()), pn532_tags: Default::default(),
             tft: None, tft_label: "ST7735 (SPI)", tft_columns_reversed: false, tft_window: None, bitbang: None, dc_pin: None, second: None, panel: None, panel_host: None,
             sh1106: None, serlcd: Vec::new(), si5351: Vec::new(), si4732: Vec::new(), nt7534: None, nt7534_driver: None, nt7534_spi: None, nt7534_rs: None,
-            st7920: None, ssd1351: None,
+            st7920: None, ssd1351: None, st7701: None, st7701_reset: None, expander: None,
             strips: Vec::new(), ft5x06: None, gpio_events: 0, spi_tx_log: Vec::new(), clock_hz, buslog: false,
             i8080: None,
             shift_outs: Vec::new(), max6675: Vec::new(), edges: Vec::new(), released: Vec::new(), cycle: 0,
@@ -674,6 +707,17 @@ impl ConfigurableBoard {
                     board.bitbang = Some(crate::devices::SpiBitBang::new(sclk, mosi, cs));
                     board.dc_pin = Some(dc);
                 }
+                DeviceSpec::St77961 { sclk, mosi, cs, dc } => {
+                    board.tft = Some(crate::devices::DcsPanel::new(360, 360));
+                    board.tft_label = "ST77961 360×360 (SPI)";
+                    board.bitbang = Some(crate::devices::SpiBitBang::new(sclk, mosi, cs));
+                    board.dc_pin = Some(dc);
+                }
+                DeviceSpec::St7701 { sclk, sda, cs, reset } => {
+                    let on_expander = reset >= EXPANDER_PINS;
+                    board.st7701 = Some(crate::devices::st7701::St7701::new(sclk, sda, cs, (!on_expander).then_some(reset)));
+                    board.st7701_reset = on_expander.then(|| reset - EXPANDER_PINS);
+                }
                 DeviceSpec::Co5300 { host, width, height, x_offset } => {
                     board.panel = Some(crate::devices::co5300::Co5300::new(width, height, x_offset));
                     board.panel_host = Some(host);
@@ -703,6 +747,7 @@ impl ConfigurableBoard {
                     board.strips.push((pin, crate::devices::Ws2812Chain::new(leds)));
                 }
                 DeviceSpec::I2c { bus, addr, model } => {
+                    if board.expander.is_none() && matches!(model.as_str(), "pcf8574" | "pcf8574a" | "mcp23008" | "mcp23017") { board.expander = Some((bus, addr, Default::default())); }
                     if model == "serlcd" { board.serlcd.push((bus, addr, std::sync::Arc::new(std::sync::Mutex::new(crate::devices::serlcd::SerLcd::new(Default::default(), addr))))); }
                     if model == "si5351" { board.si5351.push((bus, addr, Default::default())); }
                     if model == "si4732" { board.si4732.push((bus, addr, Default::default())); }
@@ -744,6 +789,7 @@ impl ConfigurableBoard {
     fn panel_slots(&self) -> Vec<PanelSlot> {
         let mut slots = Vec::new();
         if self.panel.is_some() { slots.push(PanelSlot::Co5300); }
+        if self.st7701.is_some() { slots.push(PanelSlot::Rgb); }
         if self.tft.is_some() { slots.push(PanelSlot::Tft); }
         if self.second.is_some() { slots.push(PanelSlot::SecondTft); }
         if self.ssd1351.is_some() { slots.push(PanelSlot::Ssd1351); }
@@ -756,6 +802,7 @@ impl ConfigurableBoard {
     fn slot_label(&self, slot: PanelSlot) -> &'static str {
         match slot {
             PanelSlot::Co5300 => "CO5300 (QSPI)",
+            PanelSlot::Rgb => "ST7701 480×480 (RGB)",
             PanelSlot::Tft => self.tft_label,
             PanelSlot::SecondTft => self.second.as_ref().map_or("custom", |s| s.label),
             PanelSlot::Ssd1351 => "SSD1351 (SPI)",
@@ -783,6 +830,10 @@ impl ConfigurableBoard {
             PanelSlot::Co5300 => self.panel.as_ref().map(|p| {
                 (p.width() as u32, p.height() as u32, if full { p.visible() } else { Vec::new() }, p.frames + p.state_changes())
             }),
+            PanelSlot::Rgb => self.st7701.as_ref().map(|p| {
+                let side = crate::devices::st7701::ST7701_SIDE as u32;
+                (side, side, if full { p.visible() } else { Vec::new() }, p.version)
+            }),
             PanelSlot::Tft | PanelSlot::SecondTft => if slot == PanelSlot::Tft { self.tft.as_ref() } else { self.second.as_ref().map(|s| &s.tft) }.map(|t| {
                 let (_, _, w, h) = self.tft_window.unwrap_or((0, 0, t.cols, t.rows)); // never set beside a second panel
                 (w as u32, h as u32, if full { self.tft_glass(t) } else { Vec::new() }, t.pixels_written + t.state_changes)
@@ -804,6 +855,15 @@ impl ConfigurableBoard {
 }
 
 impl ConfigurableBoard {
+    /// Passes on to the ST7701 what the expander did to its reset line since the last time.
+    fn follow_reset(&mut self) {
+        let (Some(panel), Some(pin), Some((_, _, pins))) = (self.st7701.as_mut(), self.st7701_reset, self.expander.as_ref()) else { return };
+        let mut pins = pins.lock().unwrap_or_else(|e| e.into_inner());
+        let bit = 1 << pin;
+        if pins.fell & bit != 0 { pins.fell &= !bit; panel.reset_line(false); }
+        panel.reset_line(pins.levels & bit != 0);
+    }
+
     /// Puts finger `id` down at (x, y), or lifts it: the FT5x06 reports it from its next read, in that touch ID's slot.
     /// A board without an FT5x06, or a contact past the five it reports, changes nothing.
     fn place_finger(&mut self, id: u8, x: u16, y: u16, down: bool) {
@@ -832,7 +892,7 @@ impl BoardModel for ConfigurableBoard {
     fn uses_gpio_edges(&self) -> bool {
         self.bitbang.is_some() || self.nt7534_spi.is_some() || self.ssd1351.is_some() || !self.shift_outs.is_empty() || self.has_motion_sensor()
             || self.specs.iter().any(|s| matches!(s, DeviceSpec::I2c { model, .. } if model == "drv2605l"))
-            || self.specs.iter().any(|s| matches!(s, DeviceSpec::I2c { model, .. } if model == "pcf8523")) || self.st7920.is_some()
+            || self.specs.iter().any(|s| matches!(s, DeviceSpec::I2c { model, .. } if model == "pcf8523")) || self.st7920.is_some() || self.st7701.is_some()
     }
 
     fn advance_to(&mut self, cycle: VirtualCycle) {
@@ -863,6 +923,10 @@ impl BoardModel for ConfigurableBoard {
 
     fn gpio_changes(&mut self, changes: &[(u8, bool)]) {
         if let Some(lcd) = self.st7920.as_mut() { for &(pin, level) in changes { lcd.pin(pin, level); } }
+        if self.st7701.is_some() {
+            self.follow_reset();
+            if let Some(panel) = self.st7701.as_mut() { for &(pin, level) in changes { panel.pin(pin, level); } }
+        }
         self.gpio_events += changes.len() as u64;
         for &(pin, level) in changes {
             // The TFT keeps its D/C line out of the SPI model; an ILI9225's registers take its bytes.
@@ -894,6 +958,17 @@ impl BoardModel for ConfigurableBoard {
                 if pin == *dc { panel.dc = level; } else if let Some(b) = spi.pin(pin, level) { panel.byte(b); }
             }
         }
+    }
+
+    fn lcd_frame(&mut self, w: u32, h: u32, rgb565: &[u8]) {
+        self.follow_reset();
+        if let Some(panel) = self.st7701.as_mut() { panel.rgb_frame(w, h, rgb565); }
+    }
+    fn expander_input(&mut self, pin: u8, level: bool) {
+        let Some((_, _, pins)) = &self.expander else { return };
+        let mut pins = pins.lock().unwrap_or_else(|e| e.into_inner());
+        let bit = 1u16.checked_shl(pin.into()).unwrap_or(0);
+        if level { pins.input |= bit } else { pins.input &= !bit }
     }
 
     fn rmt_frame(&mut self, pin: u8, bits: &[bool]) {
@@ -959,7 +1034,10 @@ impl BoardModel for ConfigurableBoard {
                             "mcp23008" => GpioExpanderKind::Mcp23008,
                             _ => GpioExpanderKind::Mcp23017,
                         };
-                        Box::new(GpioExpander::new(kind))
+                        Box::new(match &self.expander {
+                            Some((b, a, pins)) if (b, a) == (bus, addr) => GpioExpander::with_pins(kind, pins.clone()),
+                            _ => GpioExpander::new(kind),
+                        })
                     }
                     "serlcd" => Box::new(devices::serlcd::SerLcdI2c(self.serlcd.iter().find(|(b, a, _)| b == bus && a == addr).unwrap().2.clone())),
                     "si5351" => Box::new(self.si5351.iter().find(|(b, a, _)| b == bus && a == addr).unwrap().2.clone()),
@@ -1026,6 +1104,8 @@ impl BoardModel for ConfigurableBoard {
     fn display(&self) -> Option<(u32, u32, Vec<u16>, u64)> {
         if let Some(panel) = &self.panel {
             Some((panel.width() as u32, panel.height() as u32, panel.visible(), panel.frames + panel.state_changes()))
+        } else if self.st7701.is_some() {
+            self.slot_frame(PanelSlot::Rgb, true)
         } else if self.tft.is_some() {
             self.slot_frame(PanelSlot::Tft, true)
         } else if self.ssd1351.is_some() {
@@ -1040,6 +1120,8 @@ impl BoardModel for ConfigurableBoard {
         // what draws, plus the commands that change the picture without drawing (on/off, sleep…)
         if let Some(panel) = &self.panel {
             panel.frames + panel.state_changes()
+        } else if let Some(panel) = &self.st7701 {
+            panel.version
         } else if let Some(tft) = &self.tft {
             tft.pixels_written + tft.state_changes
         } else if let Some((panel, ..)) = &self.ssd1351 {
@@ -1066,6 +1148,8 @@ impl BoardModel for ConfigurableBoard {
     }
     fn display_frames(&self) -> u64 {
         if let Some(panel) = &self.panel {
+            panel.frames
+        } else if let Some(panel) = &self.st7701 {
             panel.frames
         } else if let Some(tft) = &self.tft {
             tft.frames
@@ -1131,6 +1215,9 @@ impl BoardModel for ConfigurableBoard {
         for (bus, addr, radio) in &self.si4732 {
             out.push_str(&format!("[emu] si4732 {bus}:{addr:#04x}: {}\n", radio.0.lock().unwrap().summary()));
         }
+        if let Some(panel) = &self.st7701 {
+            out.push_str(&format!("[emu] st7701: {} RGB frames, {} changes, display {}\n", panel.frames, panel.version, if panel.lit() { "on" } else { "off" }));
+        }
         if let Some(tft) = &self.tft {
             out.push_str(&format!("[emu] tft: {} RAMWR, {} pixels, madctl={:#x}\n", tft.frames, tft.pixels_written, tft.madctl));
         }
@@ -1166,6 +1253,36 @@ impl BoardModel for ConfigurableBoard {
 #[cfg(test)]
 mod configurable_tests {
     use super::*;
+
+    #[test]
+    fn st7701_resets_and_reads_a_button_through_the_expander() {
+        let specs = ["0:0x21:pcf8574", "2:1:16:104:st7701"].map(|s| DeviceSpec::parse(s).unwrap()).to_vec();
+        validate_specs(&specs).unwrap();
+        let mut board = ConfigurableBoard::new(specs.clone(), 240_000_000);
+        assert!(board.uses_gpio_edges());
+        let send = |board: &mut ConfigurableBoard, word: u16| {
+            board.gpio_changes(&[(16, false)]);
+            for i in (0..9).rev() { board.gpio_changes(&[(2, false), (1, word >> i & 1 != 0), (2, true)]); }
+            board.gpio_changes(&[(16, true)]);
+        };
+        let mut expander = board.i2c_devices().pop().unwrap().2;
+        send(&mut board, 0x11); send(&mut board, 0x29);
+        board.lcd_frame(480, 480, &[0xff; 480 * 480 * 2]);
+        let (w, h, seen, _) = board.display().unwrap();
+        assert_eq!((w, h, seen[0]), (480, 480, 0xffff));
+        // a pulse between two frames: the display is asleep again, and stays so
+        expander.start(false); expander.write(0xef); expander.write(0xff); expander.stop();
+        board.lcd_frame(480, 480, &[0xff; 480 * 480 * 2]);
+        assert_eq!(board.display().unwrap().2[0], 0);
+        board.expander_input(5, false);
+        expander.start(true); assert_eq!(expander.read(), 0xdf);
+        let mut after_reset = board.i2c_devices().pop().unwrap().2;
+        after_reset.start(true); assert_eq!(after_reset.read(), 0xdf, "the button is still held after a reset of the chip");
+        board.expander_input(5, true);
+        after_reset.start(true); assert_eq!(after_reset.read(), 0xff);
+        assert!(validate_specs(&specs[1..]).unwrap_err().contains("no expander"));
+        for bad in ["2:1:16:st7701", "2:1:16:60:st7701", "2:1:16:116:st7701", "49:1:16:5:st7701"] { assert!(DeviceSpec::parse(bad).is_err(), "{bad}"); }
+    }
 
     #[test]
     fn drv2605l_bare_board_clock_and_address() {
@@ -1680,11 +1797,11 @@ mod configurable_tests {
         assert_eq!(DeviceSpec::parse("2:1:41:40:ili9225").unwrap(), DeviceSpec::Ili9225 { sclk: 2, mosi: 1, cs: 41, rs: 40 });
         assert_eq!(DeviceSpec::parse("12:11:10:9:GC9B72").unwrap(), DeviceSpec::Gc9b72 { sclk: 12, mosi: 11, cs: 10, dc: 9 });
         for bad in ["2:1:41:ili9225", "2:1:41:40:39:gc9b72", "2:1:256:40:ili9225", "2:x:41:40:gc9b72"] { assert!(DeviceSpec::parse(bad).is_err(), "{bad}"); }
-        for (model, label, size) in [("ili9225", "ILI9225 176×220 (SPI)", (176, 220)), ("gc9b72", "GC9B72 360×360 (SPI)", (360, 360))] {
+        for (model, label, size) in [("ili9225", "ILI9225 176×220 (SPI)", (176, 220)), ("gc9b72", "GC9B72 360×360 (SPI)", (360, 360)), ("st77961", "ST77961 360×360 (SPI)", (360, 360))] {
             let board = ConfigurableBoard::new(vec![DeviceSpec::parse(&format!("2:1:41:40:{model}")).unwrap()], 1_000_000_000);
             assert_eq!((board.display_label(0), board.display().map(|d| (d.0, d.1))), (label, Some(size)));
             assert!(board.uses_spi_pins() && board.uses_gpio_edges(), "{model} takes software or hardware SPI");
-            for other in ["st7735", "ili9341", "ili9225", "gc9b72"] {
+            for other in ["st7735", "ili9341", "ili9225", "gc9b72", "st77961"] {
                 let specs = [model, other].map(|m| DeviceSpec::parse(&format!("2:1:41:40:{m}")).unwrap());
                 assert!(validate_specs(&specs).is_err(), "{model} and {other} share one TFT slot");
             }

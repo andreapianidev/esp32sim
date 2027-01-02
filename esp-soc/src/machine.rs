@@ -1238,7 +1238,7 @@ impl<S: Soc> Machine<S> {
             let (t, a) = self.script.events[self.script.pos].clone(); self.script.pos += 1;
             if self.script.log { eprintln!("[script] t={:.3}s {:?}", t as f64 / S::CPU_HZ as f64, a); }
             match a {
-                ScriptAction::Gpio(pin, level) => { self.bus.gpio_set_input(pin, level); *self.bus.irq_dirty() = true; }
+                ScriptAction::Gpio(pin, level) => self.drive_pin(pin, level),
                 ScriptAction::Serial(text) => self.bus.serial_input(text.as_bytes()),
                 ScriptAction::Uart(n, text) => self.bus.uart_input(n, text.as_bytes()),
                 ScriptAction::Stop => { self.max_cycles = 0; stopped = true; }
@@ -1258,6 +1258,13 @@ impl<S: Soc> Machine<S> {
             }
         }
         stopped
+    }
+
+    /// A level from outside on a GPIO, or from `EXPANDER_PINS` on, on a pin of the board's I2C expander.
+    fn drive_pin(&mut self, pin: u8, level: bool) {
+        if let Some(pin) = pin.checked_sub(crate::board::EXPANDER_PINS) { self.bus.board().expander_input(pin, level); return; }
+        self.bus.gpio_set_input(pin, level);
+        *self.bus.irq_dirty() = true;
     }
 
     /// The panel's point under a script's touch, which with `--display-rotate` is a point of the turned

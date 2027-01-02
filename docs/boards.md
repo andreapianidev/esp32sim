@@ -680,6 +680,8 @@ Models, and where they answer:
 | `st7796`, `st7796-222x480` | three output pins + D/C | 320×480 of RAM, all of it on the glass or the 222 columns in the middle, as on the LILYGO T-LoRa Pager; the glass shows the columns reversed, so MADCTL 0x48 is upright. Inversion, backlight and reset pins are not modelled |
 | `ili9486` / `ili9488` | three output pins + D/C | 320×480 panel; SPI uses three-byte RGB666 even if COLMOD 0x55 is requested (ILI9486_SPEC_V001 §7.7.2; ILI9488_IDT_V100_20121128 §4.7.2.2); SPI-to-16-bit front ends are not modelled |
 | `gc9d01` / `gc9a01` | three output pins + D/C | round 160×160 / 240×240 panel (GC9D01N DataSheet V1.1; GC9A01 Datasheet V1.0); 16-bit colour only, not COLMOD 66h; on the GC9A01 B6h picks the direction of the columns, with MADCTL; the frame is the whole square RAM, reset and backlight pins are not modelled |
+| `st77961` | three output pins + D/C | 360×360 round panel on the same DCS commands (Elecrow's CrowPanel Rotary 1.46"); its vendor commands are taken and ignored |
+| `st7701` | `SCLK:SDA:CS:RESET:st7701`, three output pins; RESET a GPIO or `100 + n` for pin n of the first I2C expander | 480×480 panel on the S3's RGB port: settings on a 9-bit serial line, picture from LCD_CAM. Colour order of the wires and MADCTL are not modelled |
 | `gc9b72` | three output pins + D/C | 360×360 round panel on the same DCS commands (GC9B71 DataSheet V1.1 §5.2; no GC9B72 datasheet is public); the page shows the square RAM, corners included |
 | `ili9225` | three output pins + RS | 176×220 panel (the 2.2" module TFT_22_ILI9225 drives): RS low bytes pick the register, RS high bytes are 16-bit words, R22h's are RGB565 pixels placed by the entry mode and window (ILI9225B_DS_V05 §7.3.3, §8.2); the page shows the GRAM as addressed, R01h's SS/GS and R03h's BGR are not applied, and nothing is read back |
 | `ssd1351` / `ssd1351-128x96` | three output pins + D/C | 128×128 / 128×96 colour OLED (SSD1351 Rev 1.5). The page shows the glass, not the RAM: re-map, start line, offset, MUX ratio, display mode and sleep are applied, so Adafruit_SSD1351's rotation 0 is upright. Contrast and the grey scale table are taken without effect, and horizontal scroll is not modelled |
@@ -689,7 +691,7 @@ Models, and where they answer:
 | `max6675` | SCLK and CS outputs, SO input | K-thermocouple converter, 25 °C until set through `ConfigurableBoard::max6675(cs)` (`set_temperature`, `set_open` for D2); software SPI only (below) |
 
 Two rules the CLI enforces, because the board has one slot for each: no two devices may share a
-(bus, address), and no second panel of a kind (a second `st7735`, `st7789`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `ssd1351`, `nt7534`, `sh1106` or
+(bus, address), and no second panel of a kind (a second `st7735`, `st7789`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `st77961`, `st7701`, `ssd1351`, `nt7534`, `sh1106` or
 `co5300`) — a duplicate used to replace the first silently. The exception is a pair of eyes: two
 `gc9d01`/`gc9a01` may share SCLK, MOSI and D/C, each on its own CS.
 
@@ -698,7 +700,7 @@ the firmware takes it out of sleep and turns the display on (SLPOUT and DISPON; 
 R10h STB = DSTB = 0 and R07h with D = 11 and GON = 1), and again after DISPOFF, SLPIN or R10h
 standby. The RAM is kept, so the picture comes back when both are undone.
 
-**Software or hardware SPI, on the same wires.** `st7735`, `st7789`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `gc9d01`, `gc9a01`, `ssd1351` and `nt7534` take their
+**Software or hardware SPI, on the same wires.** `st7735`, `st7789`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `st77961`, `gc9d01`, `gc9a01`, `ssd1351` and `nt7534` take their
 SCLK/MOSI/CS wires toggled by software, or a GP-SPI host routed onto them through the GPIO matrix or
 IO_MUX (Adafruit's two-pin hardware-SPI constructors, for one): a transaction
 reaches the panel when the host's clock and data land on its SCLK and MOSI and its CS is asserted,

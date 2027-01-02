@@ -69,7 +69,7 @@ Text frames:
 
 | `t` | Fields |
 | --- | --- |
-| `btn` | `pin`, `v` (1 = pressed) |
+| `btn` | `pin`, `v` (1 = pressed); `100 + n` is pin n of the first I2C expander |
 | `knobpress` | `v` |
 | `reset` | none: the board's reset button. The page's Restart sends it to a native run; in the browser build Restart reloads the page, which is the same thing there. Honoured when the run can come back up: through the ROM, or for `--boot app` by entering the app again; ignored with `--no-reboot` |
 | `knob` | `d` (+1 cw / −1 ccw per detent); the emulator queues the quadrature edges 2 ms apart |

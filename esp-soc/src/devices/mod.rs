@@ -54,6 +54,7 @@ pub mod spi_bitbang;
 pub mod st3215;
 pub mod ssd1306;
 pub mod ssd1351;
+pub mod st7701;
 pub mod st7920;
 pub mod tcs34725;
 pub mod vl6180x;

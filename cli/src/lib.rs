@@ -35,12 +35,13 @@ fn help(chip: &str, code: i32) -> ! {
     eprintln!("                        mpu9250 includes an AK8963 at 0x0c, enabled by INT_PIN_CFG.BYPASS_EN");
     eprintln!("                                                 (e.g. 0:0x76:bmp280, 0:0x38:aht20, 0:0x3c:sh1106)");
     eprintln!("                        WS2812  PIN:LEDS:ws2812  an addressable strip on an RMT data pin");
-    eprintln!("                        SPI     SCLK:MOSI:CS:DC:st7735|st7789|st7796|ili9341|ili9486|ili9488|gc9b72|gc9d01|gc9a01  a bit-banged DCS panel");
+    eprintln!("                        SPI     SCLK:MOSI:CS:DC:st7735|st7789|st7796|ili9341|ili9486|ili9488|gc9b72|st77961|gc9d01|gc9a01  a bit-banged DCS panel");
     eprintln!("                                                 (st7789-240x240, st7789-170x320, st7789-135x240, st7796-222x480: the smaller glasses)");
     eprintln!("                                                 (two gc9d01/gc9a01 may share the bus, each on its own CS)");
     eprintln!("                        SPI     SCLK:MOSI:CS:RS:ili9225  a 176x220 panel with its own index/data registers");
     eprintln!("                        SPI     SCLK:MOSI:CS:DC:ssd1351|ssd1351-128x96  a colour OLED");
     eprintln!("                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  a 128x64 monochrome panel");
+    eprintln!("                        RGB     SCLK:SDA:CS:RESET:st7701  a 480x480 ST7701 on the RGB port (RESET 100+n: pin n of an I2C expander)");
     eprintln!("                        SPI     SCLK:MOSI:CS:st7920  a 128x64 ST7920 in serial mode (CS active high)");
     eprintln!("                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  a panel on a GP-SPI host");
     eprintln!("                        8080    WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341|ili9486|ili9488  a GPIO-driven 8-bit parallel panel");

@@ -7,9 +7,10 @@ pub enum GpioExpanderKind { Pcf8574, Pcf8574a, Mcp23008, Mcp23017 }
 
 /// Shared pin state: external inputs default high; levels and driven are physical pins.
 pub type GpioExpanderShared = Arc<Mutex<GpioExpanderPins>>;
-pub struct GpioExpanderPins { pub input: u16, pub levels: u16, pub driven: u16 }
+/// `fell` keeps the pins that went low until whoever watches them clears it: a reset pulse is over before anybody looks.
+pub struct GpioExpanderPins { pub input: u16, pub levels: u16, pub driven: u16, pub fell: u16 }
 impl Default for GpioExpanderPins {
-    fn default() -> Self { Self { input: 0xffff, levels: 0xffff, driven: 0 } }
+    fn default() -> Self { Self { input: 0xffff, levels: 0xffff, driven: 0, fell: 0 } }
 }
 
 pub struct GpioExpander {
@@ -17,11 +18,13 @@ pub struct GpioExpander {
     pub pins: GpioExpanderShared,
 }
 impl GpioExpander {
-    pub fn new(kind: GpioExpanderKind) -> Self {
+    pub fn new(kind: GpioExpanderKind) -> Self { Self::with_pins(kind, GpioExpanderShared::default()) }
+    /// An expander whose pins the board keeps: what is wired to them is still there after a reset of the chip.
+    pub fn with_pins(kind: GpioExpanderKind, pins: GpioExpanderShared) -> Self {
         let mut regs = [[0; 2]; 11];
         if matches!(kind, GpioExpanderKind::Pcf8574 | GpioExpanderKind::Pcf8574a) { regs[10] = [0xff; 2]; }
         else { regs[0] = [0xff; 2]; }
-        Self { kind, regs, ptr: 0, first: true, pins: Arc::new(Mutex::new(GpioExpanderPins::default())) }
+        Self { kind, regs, ptr: 0, first: true, pins }
     }
     fn pcf(&self) -> bool { matches!(self.kind, GpioExpanderKind::Pcf8574 | GpioExpanderKind::Pcf8574a) }
     fn wide(&self) -> bool { self.kind == GpioExpanderKind::Mcp23017 }
@@ -57,6 +60,7 @@ impl GpioExpander {
         let mask = if self.wide() { 0xffff } else { 0xff };
         let driven = if self.pcf() { !u16::from_le_bytes(self.regs[10]) } else { !u16::from_le_bytes(self.regs[0]) } & mask;
         let mut pins = self.pins.lock().unwrap_or_else(|e| e.into_inner());
+        pins.fell |= pins.levels & !levels & mask;
         pins.levels = levels & mask; pins.driven = driven;
     }
     /// Update external levels and publish the resulting physical state.
