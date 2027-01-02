@@ -69,7 +69,7 @@ fn rgb_dma_restarted_between_two_frames_keeps_the_picture_in_place() {
     bus.periph.lcd_cam.lcd_ctrl1 = (W - 1) << 8 | (W - 1) << 20;
     for frame in 1..=3 {
         while bus.periph.lcd_cam.lcd_frames < frame { bus.dma_lcd_step(64); }
-        for _ in 0..3 { bus.dma_lcd_step(64); } // the interrupt takes its time
+        for _ in 0..2 { bus.dma_lcd_step(64); } // the interrupt takes its time
         bus.periph.lcd_cam.write(0x18, 1 << 27);
         let ch = &mut bus.periph.gdma.out[0];
         ch.desc = restart; ch.buf_pos = 0;
