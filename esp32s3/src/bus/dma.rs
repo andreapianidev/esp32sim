@@ -712,13 +712,18 @@ impl SocBus {
     /// behaves as on silicon. Frames are published to the board and raise LCD_VSYNC.
     pub(super) fn dma_lcd_step(&mut self, cycles: u64) {
         if !self.periph.lcd_cam.lcd_running() { return; }
-        let (ha, va, bpp, frame_cycles) = self.periph.lcd_cam.lcd_geometry();
+        let (ha, va, bpp, frame_cycles, blank_cycles) = self.periph.lcd_cam.lcd_geometry();
         let frame_bytes = (ha * va * bpp) as usize;
         if frame_bytes == 0 { return; }
         const FIFO_BYTES: usize = 17 * 2;
-        self.periph.lcd_cam.lcd_acc += cycles;
-        let due = (self.periph.lcd_cam.lcd_acc as u128 * frame_bytes as u128 / frame_cycles as u128) as usize;
-        if due < 512 { return; }
+        // no pixels between two frames: the time the driver has to start the DMA again from the first one
+        let waited = self.periph.lcd_cam.lcd_blank.min(cycles);
+        self.periph.lcd_cam.lcd_blank -= waited;
+        if self.periph.lcd_cam.lcd_blank > 0 { return; }
+        self.periph.lcd_cam.lcd_acc += cycles - waited;
+        let left = frame_bytes.saturating_sub(self.periph.lcd_cam.lcd_line.len());
+        let due = ((self.periph.lcd_cam.lcd_acc as u128 * frame_bytes as u128 / frame_cycles.max(1) as u128) as usize).min(left);
+        if due < left.min(512) { return; }
         self.periph.lcd_cam.lcd_acc = 0;
         let log = self.periph.lcd_cam.lcd_log;
         // 1) top the FIFO up from DMA so that it holds `due` + lookahead bytes
@@ -754,10 +759,10 @@ impl SocBus {
         // 2) the panel consumes `due` bytes from the FIFO
         let n = due.min(self.periph.lcd_cam.lcd_fifo.len());
         for _ in 0..n { let b = self.periph.lcd_cam.lcd_fifo.pop_front().unwrap(); self.periph.lcd_cam.lcd_line.push(b); }
-        while self.periph.lcd_cam.lcd_line.len() >= frame_bytes {
+        if self.periph.lcd_cam.lcd_line.len() >= frame_bytes {
             let frame = std::mem::take(&mut self.periph.lcd_cam.lcd_line);
             self.board.lcd_frame(ha, va, &frame[..frame_bytes]);
-            if frame.len() > frame_bytes { self.periph.lcd_cam.lcd_line.extend_from_slice(&frame[frame_bytes..]); }
+            self.periph.lcd_cam.lcd_blank = blank_cycles;
             self.periph.lcd_cam.lcd_frames += 1;
             self.periph.lcd_cam.int_raw |= 1 << 0;                                    // LCD_VSYNC_INT
             self.irq_dirty = true;

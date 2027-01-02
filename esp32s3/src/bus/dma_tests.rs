@@ -46,6 +46,37 @@ fn empty_streaming_descriptor_cycles_raise_error_and_stop() {
     }
 }
 
+/// esp_lcd with a restart in every VSYNC: the FIFO is reset and the DMA starts again 17 pixels after the first of the frame.
+#[test]
+fn rgb_dma_restarted_between_two_frames_keeps_the_picture_in_place() {
+    const W: u32 = 32;
+    const H: u32 = 16;
+    struct Seen(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+    impl crate::board::BoardModel for Seen {
+        fn name(&self) -> &'static str { "seen" }
+        fn lcd_frame(&mut self, _: u32, _: u32, rgb565: &[u8]) { self.0.lock().unwrap().push(rgb565.to_vec()); }
+    }
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let bytes = W * H * 2;
+    let mut bus = bus_with_out(5, bytes, DESC);
+    bus.board = Box::new(Seen(seen.clone()));
+    let picture: Vec<u8> = (0..W * H).flat_map(|n| (n as u16).to_le_bytes()).collect();
+    for (at, word) in picture.chunks(4).enumerate() { bus.write32(INPUT + 4 * at as u32, u32::from_le_bytes(word.try_into().unwrap())).unwrap(); }
+    let restart = INPUT + bytes;
+    for (offset, word) in [(0, (1 << 31) | ((bytes - 34) << 12) | (bytes - 34)), (4, INPUT + 34), (8, DESC)] { bus.write32(restart + offset, word).unwrap(); }
+    bus.periph.lcd_cam.lcd_user = 1 << 27 | 1 << 23;
+    bus.periph.lcd_cam.lcd_ctrl = 1 << 31 | (H - 1) << 11 | (H + 4 - 1) << 21;
+    bus.periph.lcd_cam.lcd_ctrl1 = (W - 1) << 8 | (W - 1) << 20;
+    for frame in 1..=3 {
+        while bus.periph.lcd_cam.lcd_frames < frame { bus.dma_lcd_step(64); }
+        for _ in 0..3 { bus.dma_lcd_step(64); } // the interrupt takes its time
+        bus.periph.lcd_cam.write(0x18, 1 << 27);
+        let ch = &mut bus.periph.gdma.out[0];
+        ch.desc = restart; ch.buf_pos = 0;
+    }
+    assert!(seen.lock().unwrap().iter().all(|f| *f == picture));
+}
+
 #[test]
 fn finite_i2s_work_can_read_a_nonempty_ring() {
     let mut bus = bus_with_out(3, 4, DESC);
